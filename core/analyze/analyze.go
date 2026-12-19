@@ -117,14 +117,31 @@ func classifyEnv(name string) (envClass, unsupportedHit) {
 	case strings.Contains(n, "MONGO") || strings.Contains(n, "MYSQL") || strings.Contains(n, "MARIADB") || strings.Contains(n, "CLICKHOUSE"):
 		return classUnsupported, unsupportedHit{"non-postgres-database", name}
 	case strings.Contains(n, "BUCKET") || strings.HasPrefix(n, "S3_") || strings.HasPrefix(n, "GCS_") || strings.Contains(n, "BLOB_"):
+		// A storage prefix says where the value is used, not that it is public.
+		// Credential-bearing names (S3_SECRET_ACCESS_KEY, GCS_SERVICE_ACCOUNT_KEY,
+		// BLOB_READ_WRITE_TOKEN, ...) carry a secret the operator must supply;
+		// only a bare bucket name is a non-secret object-storage need.
+		if isCredentialName(n) {
+			return classSecret, unsupportedHit{}
+		}
 		return classObjectStorage, unsupportedHit{}
-	case strings.Contains(n, "SECRET") || strings.Contains(n, "TOKEN") || strings.Contains(n, "PASSWORD") || strings.Contains(n, "API_KEY") || strings.HasSuffix(n, "_KEY") || strings.HasSuffix(n, "_DSN") || strings.HasSuffix(n, "_URL"):
-		// _URL last: service URLs are usually credentials-bearing; they surface as
-		// secret NAMES for the operator to fill (values never touch neckbeard).
+	case isCredentialName(n):
 		return classSecret, unsupportedHit{}
 	default:
 		return classIgnore, unsupportedHit{}
 	}
+}
+
+// isCredentialName reports whether a variable name carries credential semantics.
+// Prefixes (S3_, GCS_, STRIPE_) say where a value is used; these markers say the
+// value itself is a secret the operator must fill. _URL is included last:
+// service URLs are usually credentials-bearing, and only the NAME is ever
+// surfaced to the operator — values never touch neckbeard.
+func isCredentialName(n string) bool {
+	return strings.Contains(n, "SECRET") || strings.Contains(n, "TOKEN") ||
+		strings.Contains(n, "PASSWORD") || strings.Contains(n, "API_KEY") ||
+		strings.HasSuffix(n, "_KEY") || strings.HasSuffix(n, "_DSN") ||
+		strings.HasSuffix(n, "_URL")
 }
 
 var (
