@@ -14,10 +14,10 @@ import (
 // public. Only a bare bucket name (S3_BUCKET) is non-secret.
 func TestClassifyEnvCredentialPrefixBeatsObjectStorage(t *testing.T) {
 	cases := map[string]envClass{
-		"S3_SECRET_ACCESS_KEY":    classSecret,
-		"S3_API_KEY":              classSecret,
-		"GCS_SERVICE_ACCOUNT_KEY": classSecret,
-		"BLOB_READ_WRITE_TOKEN":   classSecret,
+		"S3_SECRET_ACCESS_KEY":    classStorageSecret,
+		"S3_API_KEY":              classStorageSecret,
+		"GCS_SERVICE_ACCOUNT_KEY": classStorageSecret,
+		"BLOB_READ_WRITE_TOKEN":   classStorageSecret,
 		"S3_BUCKET":               classObjectStorage,
 		"GCS_BUCKET_NAME":         classObjectStorage,
 	}
@@ -64,4 +64,23 @@ func TestObjectStorageCredentialSurfacesAsSecretName(t *testing.T) {
 	if !foundStorage {
 		t.Error("S3_BUCKET must still surface as an object-storage need")
 	}
+}
+
+func TestStorageCredentialAlonePreservesNeed(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "Dockerfile", "FROM x\nEXPOSE 3000\n")
+	writeFile(t, dir, "settings.py", "token = os.getenv(\"BLOB_READ_WRITE_TOKEN\")\n")
+	res, err := Dir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := res.Profile.Secrets; len(s) != 1 || s[0].Name != "BLOB_READ_WRITE_TOKEN" {
+		t.Fatalf("unexpected secrets: %v", s)
+	}
+	for _, need := range res.Profile.Needs {
+		if need.Capability == "object-storage" {
+			return
+		}
+	}
+	t.Fatal("storage credential alone should still identify object storage")
 }

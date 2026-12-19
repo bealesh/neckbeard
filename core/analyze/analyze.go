@@ -83,6 +83,7 @@ const (
 	classPostgres
 	classRedis
 	classObjectStorage
+	classStorageSecret
 	classSecret
 	classUnsupported
 	classPort
@@ -122,7 +123,7 @@ func classifyEnv(name string) (envClass, unsupportedHit) {
 		// BLOB_READ_WRITE_TOKEN, ...) carry a secret the operator must supply;
 		// only a bare bucket name is a non-secret object-storage need.
 		if isCredentialName(n) {
-			return classSecret, unsupportedHit{}
+			return classStorageSecret, unsupportedHit{}
 		}
 		return classObjectStorage, unsupportedHit{}
 	case isCredentialName(n):
@@ -461,6 +462,9 @@ func synthesize(d detection) (*Result, error) {
 				seenNeed["redis"] = true
 			}
 			p.Secrets = append(p.Secrets, profile.SecretRef{Name: name})
+		case classStorageSecret:
+			p.Secrets = append(p.Secrets, profile.SecretRef{Name: name})
+			fallthrough
 		case classObjectStorage:
 			if !seenNeed["object-storage"] {
 				p.Needs = append(p.Needs, profile.Need{Capability: "object-storage", Mode: "undecided", Evidence: ev})
