@@ -1,5 +1,7 @@
 # Launch plan
 
+See the [December roadmap](roadmap.md) for current priorities and evidence.
+
 > **Scope decision, 2026-10-14.** neckbeard ships as a plugin first. The launch
 > product is the onboarding half — `analyze → estimate → scaffold → validate`
 > plus the bootstrap runbook — on the 12 cloud × VCS × runtime paths the static
