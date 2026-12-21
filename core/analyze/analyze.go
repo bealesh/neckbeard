@@ -27,6 +27,9 @@ import (
 type Result struct {
 	Profile   profile.AppProfile
 	Questions []string
+	// Truncated reports that the walk stopped at its file limit, so the draft
+	// covers only part of the repository (assumption scan-limit).
+	Truncated bool
 }
 
 var skipDirs = map[string]bool{
@@ -80,6 +83,7 @@ const (
 	classPostgres
 	classRedis
 	classObjectStorage
+	classStorageSecret
 	classSecret
 	classUnsupported
 	classPort
@@ -114,14 +118,31 @@ func classifyEnv(name string) (envClass, unsupportedHit) {
 	case strings.Contains(n, "MONGO") || strings.Contains(n, "MYSQL") || strings.Contains(n, "MARIADB") || strings.Contains(n, "CLICKHOUSE"):
 		return classUnsupported, unsupportedHit{"non-postgres-database", name}
 	case strings.Contains(n, "BUCKET") || strings.HasPrefix(n, "S3_") || strings.HasPrefix(n, "GCS_") || strings.Contains(n, "BLOB_"):
+		// A storage prefix says where the value is used, not that it is public.
+		// Credential-bearing names (S3_SECRET_ACCESS_KEY, GCS_SERVICE_ACCOUNT_KEY,
+		// BLOB_READ_WRITE_TOKEN, ...) carry a secret the operator must supply;
+		// only a bare bucket name is a non-secret object-storage need.
+		if isCredentialName(n) {
+			return classStorageSecret, unsupportedHit{}
+		}
 		return classObjectStorage, unsupportedHit{}
-	case strings.Contains(n, "SECRET") || strings.Contains(n, "TOKEN") || strings.Contains(n, "PASSWORD") || strings.Contains(n, "API_KEY") || strings.HasSuffix(n, "_KEY") || strings.HasSuffix(n, "_DSN") || strings.HasSuffix(n, "_URL"):
-		// _URL last: service URLs are usually credentials-bearing; they surface as
-		// secret NAMES for the operator to fill (values never touch neckbeard).
+	case isCredentialName(n):
 		return classSecret, unsupportedHit{}
 	default:
 		return classIgnore, unsupportedHit{}
 	}
+}
+
+// isCredentialName reports whether a variable name carries credential semantics.
+// Prefixes (S3_, GCS_, STRIPE_) say where a value is used; these markers say the
+// value itself is a secret the operator must fill. _URL is included last:
+// service URLs are usually credentials-bearing, and only the NAME is ever
+// surfaced to the operator — values never touch neckbeard.
+func isCredentialName(n string) bool {
+	return strings.Contains(n, "SECRET") || strings.Contains(n, "TOKEN") ||
+		strings.Contains(n, "PASSWORD") || strings.Contains(n, "API_KEY") ||
+		strings.HasSuffix(n, "_KEY") || strings.HasSuffix(n, "_DSN") ||
+		strings.HasSuffix(n, "_URL")
 }
 
 var (
@@ -157,9 +178,11 @@ func Dir(root string) (*Result, error) {
 		healthPaths   = map[string]profile.Evidence{}
 		dbURLLiterals []profile.Evidence
 		fileCount     int
+		truncated     bool
 	)
 
 	manifestPostgres := readManifestPostgresEvidence(root)
+	manifestPgDriver := readManifestPostgresDriverEvidence(root)
 	manifestORM := readManifestORMEvidence(root)
 
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -177,6 +200,7 @@ func Dir(root string) (*Result, error) {
 		}
 		fileCount++
 		if fileCount > maxFiles {
+			truncated = true
 			return fs.SkipAll
 		}
 		rel, _ := filepath.Rel(root, path)
@@ -262,7 +286,9 @@ func Dir(root string) (*Result, error) {
 		dbURLLiterals:    dbURLLiterals,
 		composeHits:      readComposeCapabilities(root),
 		manifestPostgres: manifestPostgres,
+		manifestPgDriver: manifestPgDriver,
 		manifestORM:      manifestORM,
+		truncated:        truncated,
 	})
 }
 
@@ -280,18 +306,31 @@ type detection struct {
 	dbURLLiterals    []profile.Evidence
 	composeHits      []composeCapability
 	manifestPostgres []profile.Evidence
+	manifestPgDriver []profile.Evidence
 	manifestORM      []profile.Evidence
+	truncated        bool // the walk stopped at maxFiles; later files were never read
 }
 
 func synthesize(d detection) (*Result, error) {
 	root, dockerfiles, exposePorts, langs := d.root, d.dockerfiles, d.exposePorts, d.langs
 	envHits, healthPaths, dbURLLiterals := d.envHits, d.healthPaths, d.dbURLLiterals
-	composeHits, manifestPostgres, manifestORM := d.composeHits, d.manifestPostgres, d.manifestORM
+	composeHits, manifestPostgres, manifestPgDriver, manifestORM := d.composeHits, d.manifestPostgres, d.manifestPgDriver, d.manifestORM
 	p := profile.AppProfile{Version: 1}
 	var questions []string
 
 	p.Facts = append(p.Facts, langs...)
 	sort.Strings(dockerfiles)
+
+	// Everything below is only as complete as the walk. Stopping at the file
+	// cap silently would turn "not looked at" into "not there": a Dockerfile
+	// or DATABASE_URL read past the cap would simply be absent from the draft.
+	if d.truncated {
+		p.Assumptions = append(p.Assumptions, profile.Assumption{
+			ID:        "scan-limit",
+			Statement: fmt.Sprintf("the repository scan stopped after %d files; any Dockerfiles, environment reads, or health paths in files it did not reach are missing from this draft", maxFiles),
+		})
+		questions = append(questions, fmt.Sprintf("The scan stopped at its %d-file limit: which Dockerfiles, datastores, and environment variables are in the part of the repository it did not reach?", maxFiles))
+	}
 
 	// Services: one candidate per Dockerfile. Kind and schedule are judgment calls
 	// the agent/user must settle; the draft assumes http so `plan` runs.
@@ -372,8 +411,9 @@ func synthesize(d detection) (*Result, error) {
 			profile.Assumption{ID: "capacity", Statement: "Confirm expected traffic, availability and recovery needs, and select the tier in neckbeard.yaml"},
 		)
 	} else {
+		names := serviceNames(dockerfiles)
 		for i, df := range dockerfiles {
-			name := serviceNameFor(df, i)
+			name := names[i]
 			svc := profile.Service{Name: name, Kind: "http", Dockerfile: df}
 			applyHTTPServiceDefaults(&p, &questions, &svc, df, exposePorts[df], healthPath, healthPaths)
 			p.Assumptions = append(p.Assumptions, profile.Assumption{
@@ -422,6 +462,9 @@ func synthesize(d detection) (*Result, error) {
 				seenNeed["redis"] = true
 			}
 			p.Secrets = append(p.Secrets, profile.SecretRef{Name: name})
+		case classStorageSecret:
+			p.Secrets = append(p.Secrets, profile.SecretRef{Name: name})
+			fallthrough
 		case classObjectStorage:
 			if !seenNeed["object-storage"] {
 				p.Needs = append(p.Needs, profile.Need{Capability: "object-storage", Mode: "undecided", Evidence: ev})
@@ -492,6 +535,26 @@ func synthesize(d detection) (*Result, error) {
 		p.Secrets = append(p.Secrets, profile.SecretRef{Name: "DATABASE_URL"})
 		seenNeed["postgres"] = true
 	}
+	// A PostgreSQL-only driver (psycopg, pgx, the pg gem …) is evidence the app
+	// can use PostgreSQL. It names no connection variable, and multi-engine apps
+	// ship several drivers, so the inference says exactly that and adds no secret.
+	// A compose postgres image is the stronger signal (the engine the app runs
+	// beside) and keeps the need when both are present.
+	composePostgres := slices.ContainsFunc(composeHits, func(h composeCapability) bool { return h.Capability == "postgres" })
+	if !seenNeed["postgres"] && !composePostgres && len(manifestPgDriver) > 0 {
+		p.Needs = append(p.Needs, profile.Need{Capability: "postgres", Mode: "undecided", Evidence: manifestPgDriver})
+		p.Inferences = append(p.Inferences, profile.Inference{
+			ID:         "postgres-driver-manifest",
+			Statement:  "the app can connect to PostgreSQL: a PostgreSQL driver is a dependency",
+			Confidence: "medium",
+			Reasoning:  "a PostgreSQL client library was found in a package manifest but no direct DATABASE_URL environment read was detected. The dependency may be optional or dev-only, and the app may support other database engines — verify which engine production uses and which variables carry its connection",
+		})
+		p.Assumptions = append(p.Assumptions, profile.Assumption{
+			ID:        "postgres-mode",
+			Statement: "PostgreSQL driver found in a package manifest: verify that production uses PostgreSQL, find the variables the app reads its connection from, and choose provision or reference; a driver does not establish a need for a new database.",
+		})
+		seenNeed["postgres"] = true
+	}
 	// prisma/sequelize are multi-engine ORMs: they are not evidence of postgres.
 	if !seenNeed["postgres"] && len(manifestORM) > 0 {
 		p.Inferences = append(p.Inferences, profile.Inference{
@@ -521,7 +584,7 @@ func synthesize(d detection) (*Result, error) {
 		questions = append(questions, "Unsupported capabilities were detected (see the unsupported section) — how are they handled today, and is a reference to an existing service acceptable?")
 	}
 
-	return &Result{Profile: p, Questions: questions}, nil
+	return &Result{Profile: p, Questions: questions, Truncated: d.truncated}, nil
 }
 
 // manifestRule maps dependency-manifest markers onto a postgres capability signal.
@@ -556,6 +619,43 @@ var postgresManifestRules = []manifestRule{
 	},
 }
 
+// postgresDriverManifestRules name PostgreSQL-only client libraries. A driver
+// shows the app can talk to PostgreSQL, not that production does or which
+// variables carry the connection, so a hit yields a weaker inference than the
+// DATABASE_URL-shaped markers above and no secret name.
+var postgresDriverManifestRules = []manifestRule{
+	{
+		files: []string{"requirements.txt", "pyproject.toml"},
+		anyOf: []string{"psycopg", "psycopg2", "psycopg2-binary", "asyncpg", "pg8000"},
+		match: matchPythonManifestDep,
+	},
+	{
+		files: []string{"go.mod"},
+		anyOf: []string{"github.com/jackc/pgx", "github.com/lib/pq", "gorm.io/driver/postgres"},
+		match: matchGoModuleDep,
+	},
+	{
+		files: []string{"Cargo.toml"},
+		anyOf: []string{"tokio-postgres"},
+		match: matchCargoDep,
+	},
+	{
+		files: []string{"pom.xml", "build.gradle", "build.gradle.kts"},
+		anyOf: []string{"org.postgresql"},
+		match: matchJVMDep,
+	},
+	{
+		files: []string{"Gemfile"},
+		anyOf: []string{"pg"},
+		match: matchRubyManifestDep,
+	},
+	{
+		files: []string{"mix.exs"},
+		anyOf: []string{"postgrex"},
+		match: matchElixirManifestDep,
+	},
+}
+
 var nodeORMManifestRules = []manifestRule{
 	{
 		files: []string{"package.json"},
@@ -579,11 +679,44 @@ func matchNodeManifestDep(line, marker string) bool {
 }
 
 func matchElixirManifestDep(line, marker string) bool {
+	if strings.HasPrefix(strings.TrimSpace(line), "#") {
+		return false
+	}
 	return regexp.MustCompile(`\{:` + regexp.QuoteMeta(marker) + `\b`).MatchString(line)
 }
 
 func matchRubyManifestDep(line, marker string) bool {
+	if strings.HasPrefix(strings.TrimSpace(line), "#") {
+		return false
+	}
 	return regexp.MustCompile(`gem\s+['"]` + regexp.QuoteMeta(marker) + `['"]`).MatchString(line)
+}
+
+// matchGoModuleDep matches a direct requirement on the module or one of its
+// major versions (pgx/v5). Indirect requirements are another module's
+// dependency, and replace directives are not requirements.
+func matchGoModuleDep(line, marker string) bool {
+	if strings.Contains(line, "// indirect") || strings.Contains(line, "=>") {
+		return false
+	}
+	return regexp.MustCompile(`^\s*(?:require\s+)?` + regexp.QuoteMeta(marker) + `(?:/v\d+)?\s+v\d`).MatchString(line)
+}
+
+// matchCargoDep matches `name = …`, dotted keys (`name.workspace = true`) and
+// `[dependencies.name]` table headers.
+func matchCargoDep(line, marker string) bool {
+	m := regexp.QuoteMeta(marker)
+	return regexp.MustCompile(`^\s*(?:` + m + `\s*(?:\.\s*[\w-]+\s*)?=|\[(?:[\w.-]+\.)?dependencies\.` + m + `\s*\])`).MatchString(line)
+}
+
+// matchJVMDep matches the group id in a Maven <groupId> or a Gradle coordinate.
+func matchJVMDep(line, marker string) bool {
+	trimmed := strings.TrimSpace(line)
+	if strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "/*") || strings.HasPrefix(trimmed, "<!--") {
+		return false
+	}
+	m := regexp.QuoteMeta(marker)
+	return regexp.MustCompile(`<groupId>\s*` + m + `\s*</groupId>|["']` + m + `:`).MatchString(line)
 }
 
 // readManifestPostgresEvidence scans root dependency manifests for allowlisted
@@ -591,6 +724,10 @@ func matchRubyManifestDep(line, marker string) bool {
 // inference, never a fact.
 func readManifestPostgresEvidence(root string) []profile.Evidence {
 	return readManifestEvidence(root, postgresManifestRules)
+}
+
+func readManifestPostgresDriverEvidence(root string) []profile.Evidence {
+	return readManifestEvidence(root, postgresDriverManifestRules)
 }
 
 func readManifestORMEvidence(root string) []profile.Evidence {
@@ -948,13 +1085,49 @@ func serviceNameFor(dockerfile string, i int) string {
 	if dir != "." {
 		return sanitizeName(filepath.Base(dir))
 	}
-	if suffix := strings.TrimPrefix(filepath.Base(dockerfile), "Dockerfile"); suffix != "" {
-		return sanitizeName(strings.TrimLeft(suffix, ".-_"))
+	if suffix := dockerfileSuffix(dockerfile); suffix != "" {
+		return sanitizeName(suffix)
 	}
 	if i == 0 {
 		return "web"
 	}
 	return fmt.Sprintf("web-%d", i)
+}
+
+// dockerfileSuffix is what follows "Dockerfile" in a build's file name: "prod"
+// for Dockerfile.prod, "" for a plain Dockerfile.
+func dockerfileSuffix(dockerfile string) string {
+	return strings.TrimLeft(strings.TrimPrefix(filepath.Base(dockerfile), "Dockerfile"), ".-_")
+}
+
+// serviceNames names one draft service per Dockerfile. Builds that share a
+// directory (docker/Dockerfile beside docker/Dockerfile.prod) would otherwise
+// share its name, and a duplicate name fails the workload gate before the
+// multi-image refusal can say what is actually wrong. A colliding name is
+// qualified with the build's own suffix (docker-prod), then numbered.
+func serviceNames(dockerfiles []string) []string {
+	names := make([]string, len(dockerfiles))
+	count := map[string]int{}
+	for i, df := range dockerfiles {
+		names[i] = serviceNameFor(df, i)
+		count[names[i]]++
+	}
+	for i, df := range dockerfiles {
+		if count[names[i]] < 2 || filepath.Dir(df) == "." {
+			continue
+		}
+		if suffix := dockerfileSuffix(df); suffix != "" {
+			names[i] = sanitizeName(names[i] + "-" + suffix)
+		}
+	}
+	used := map[string]bool{}
+	for i, name := range names {
+		for n := 2; used[names[i]]; n++ {
+			names[i] = fmt.Sprintf("%s-%d", name, n)
+		}
+		used[names[i]] = true
+	}
+	return names
 }
 
 func sanitizeName(s string) string {
