@@ -149,6 +149,10 @@ func policyChecks(root string, envs []string) []Check {
 	if err != nil {
 		return []Check{{Level: "V0", Name: "policy checks (checkov)", Status: NotExercised, Detail: "checkov not installed (`brew install checkov` / pipx install checkov)"}}
 	}
+	root, err = filepath.Abs(root)
+	if err != nil {
+		return []Check{{Level: "V0", Name: "checkov policy", Status: Failed, Detail: err.Error()}}
+	}
 	var checks []Check
 	dirs := make([]struct{ env, dir string }, 0, len(envs)*2)
 	for _, env := range envs {
@@ -162,12 +166,13 @@ func policyChecks(root string, envs []string) []Check {
 		if _, statErr := os.Stat(dir); statErr != nil {
 			continue // the missing root is already reported by the tofu steps
 		}
-		args := []string{"-d", dir, "--quiet", "--compact", "--framework", "terraform"}
+		// Scanning from the project root hides modules under .neckbeard/catalog.
+		args := []string{"-d", ".", "--quiet", "--compact", "--framework", "terraform"}
 		if _, cfgErr := os.Stat(filepath.Join(root, ".checkov.yaml")); cfgErr == nil {
 			args = append(args, "--config-file", filepath.Join(root, ".checkov.yaml"))
 		}
 		cmd := exec.Command(checkov, args...)
-		cmd.Dir = root
+		cmd.Dir = dir
 		out, runErr := cmd.CombinedOutput()
 		c := Check{Level: "V0", Name: "checkov policy", Env: env, Status: Passed}
 		if runErr != nil {
