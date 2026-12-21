@@ -125,6 +125,9 @@ jobs:
           tofu_wrapper: false
       - name: Install checkov
         run: pipx install checkov==3.3.10 # pinned: skip lists are curated against this version; bumps are deliberate
+      - name: Verify Checkov follows hidden catalog modules
+        if: matrix.cloud == 'aws' && matrix.runtime == 'serverless-containers'
+        run: go test ./core/validate -run TestPolicyChecksHiddenCatalog -count=1
       - name: Install actionlint
         # Exercises the validator's workflow lint path in CI, including the
         # surgical `queue: max` exclusion for this exact version (issues/680).
