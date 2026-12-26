@@ -4,6 +4,10 @@ description: Quick reference for the neckbeard commands, the flow, and what each
 
 Show the neckbeard quick reference. One shot, change nothing, run nothing:
 
+**First look** — `neckbeard analyze -preview` (CLI) scans source without
+writing a profile. Use it to see possible dependencies, gaps and questions
+before starting onboarding. It does not assess existing profile decisions.
+
 **The flow** — `/neckbeard:analyze` (read the repo into an evidence-backed
 profile; ask what code can't tell) → `/neckbeard:estimate` (plan against the
 module catalog and show the monthly cost table before anything exists) →

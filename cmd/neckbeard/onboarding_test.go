@@ -110,7 +110,15 @@ func TestInstalledOnboarding(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if got := run(true, "analyze", "-preview"); !strings.Contains(got, "Service:") {
+				t.Fatal(got)
+			}
+			if _, err := os.Stat(filepath.Join(app, "app-profile.yaml")); !os.IsNotExist(err) {
+				t.Fatal("preview must leave profile absent")
+			}
 			run(true, "analyze")
+			run(true, "analyze", "-preview")
+			run(false, "analyze", "-preview", "-force")
 			p, _, err := profile.Load(filepath.Join(app, "app-profile.yaml"))
 			if err != nil {
 				t.Fatal(err)

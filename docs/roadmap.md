@@ -4,10 +4,27 @@ The [published beta](https://github.com/bealesh/neckbeard/releases/tag/v0.4.0-be
 covers onboarding. Deployment remains experimental. Before adding providers,
 work through these priorities in order.
 
-1. **Verify policy coverage.** Keep a failing policy fixture inside a local
+## Next onboarding experiment
+
+Can someone decide whether to continue before giving the agent permission
+to write files? Try `neckbeard analyze -preview` from a source build. It
+reads the application, ignores reviewed profile decisions and prints
+candidate needs, unsupported capabilities and open questions. It makes no
+cloud calls. A successful scan does not certify deployment readiness.
+
+Run the preview and the existing onboarding flow on the same three
+[benchmark apps](../benchmarks/README.md). Ask reviewers to identify the
+first blocking decision and cite the source. Compare time to that answer,
+missed blockers and optional dependencies mistaken for requirements.
+Keep the shortcut if it saves time without increasing errors. Use the
+independent trials below to verify the result before adding more commands.
+
+## Release work
+
+1. **Keep policy coverage green.** Keep a failing policy fixture inside a local
    module under `.neckbeard/catalog`. Run the pinned Checkov against it and
    all generated stacks. Review any new findings individually before changing
-   skips. Track [#58](https://github.com/bealesh/neckbeard/issues/58).
+   skips. Fixed in [#58](https://github.com/bealesh/neckbeard/issues/58).
 2. **Exercise slow starts on AWS and Azure.** The catalog tests pass for
    240 seconds of ECS grace on load-balanced HTTP services and 24 startup
    attempts ten seconds apart on Azure. For
