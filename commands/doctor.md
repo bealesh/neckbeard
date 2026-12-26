@@ -6,10 +6,12 @@ argument-hint: "[plan | estimate | validate | all]"
 Check and, where safe, fix this machine's neckbeard prerequisites. Change
 nothing in the repository.
 
-1. If `neckbeard` is not on PATH, run the plugin's installer:
+1. Check the SessionStart version warning. If an older CLI is present,
+   explain the mismatch and offer the matching installer with `-f`. Verify
+   the version on PATH after the upgrade. If `neckbeard` is not on PATH, run the plugin's installer:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/install.sh"`. If that placeholder is
    unfilled, use the plugin root the session-start context reported, or
-   `go install github.com/bealesh/neckbeard/cmd/neckbeard@latest`. The
+   `go install github.com/bealesh/neckbeard/cmd/neckbeard@v1.0.0-rc.1`. The
    installer verifies release binaries against the release's sha256
    checksums and falls back to `go install`; it never runs anything it did
    not verify. Report the installed version and path, and whether that

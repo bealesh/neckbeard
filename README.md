@@ -4,8 +4,33 @@
 
 # neckbeard
 
-A plugin for your coding agent that turns an app into cloud infrastructure you
-can actually review, with the monthly bill attached.
+**You vibe coded it. Now get it ready for real customers.**
+
+Your Vercel demo works. Can you restore a deleted customer record? Can a preview
+deployment touch production data? Will uploads survive the next deploy?
+
+Start with a read-only production review. Keep running on Vercel while you
+work through the findings. If you need your own cloud infrastructure later,
+neckbeard can generate a reviewable plan and monthly estimate.
+
+### Try the production review
+
+From the 1.0 release candidate source checkout with Go installed:
+
+```sh
+go run ./cmd/neckbeard review -dir /path/to/your-next-app
+```
+
+No Dockerfile, provider login or migration required. On Vercel’s
+[Next.js Postgres starter](https://github.com/vercel/nextjs-postgres-nextauth-tailwindcss-template/tree/fe026711c19ac3ee4589c86a738f59b84e611559),
+the first check is **database recovery**. The app reads its connection in
+`lib/db.ts:17`. Restore a backup in isolation and verify a known record
+before you rely on it.
+
+The review points to source evidence and suggests tests. It cannot see
+live backups, permissions or deployment settings. [Scope and limitations](docs/production-review.md).
+
+### When you want to run on your own infrastructure
 
 [neckbeard.sh](https://neckbeard.sh)
 
@@ -50,9 +75,8 @@ Claude Code, as two separate prompts:
 /plugin install neckbeard@neckbeard
 ```
 
-Then open your app's repo and run `/neckbeard:analyze`. Your first neckbeard
-command installs the small CLI the plugin drives (a sha256-verified release
-binary, or `go install` if you have Go around), and that's the whole setup.
+Run `/neckbeard:doctor` for setup, then `/neckbeard:review` in your app.
+Review requires a matching CLI. For unpublished builds use [source setup](INSTALL.md).
 Cost estimates and validation lean on tools you may already have, namely
 Infracost, OpenTofu, and Checkov. `/neckbeard:doctor` tells you what's missing
 and what each one buys you.
@@ -83,6 +107,9 @@ gets those.
 
 | Command | What it does |
 |---------|--------------|
+| `/neckbeard:review` | Identify production checks with source evidence. |
+| `/neckbeard:harden` | Verify one risk and test a local application fix. |
+| `/neckbeard:escape` | Preview a migration and rollback plan without changing cloud resources. |
 | `/neckbeard:analyze` | Read the repo into an evidence-backed `app-profile.yaml`, ask the open questions, propose `neckbeard.yaml`. |
 | `/neckbeard:estimate [comparison]` | Plan against the catalog and show the monthly cost table, including everything that couldn't be priced. `serverless vs kubernetes` or `solo vs smallteam` runs both. |
 | `/neckbeard:sync` | Plan, estimate, scaffold, validate. Your edits are never silently overwritten. Ends with PASSED, FAILED, or NOT EXERCISED for each check. |

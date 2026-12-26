@@ -22,6 +22,7 @@ import (
 	"github.com/bealesh/neckbeard/core/profile"
 	"github.com/bealesh/neckbeard/core/release"
 	"github.com/bealesh/neckbeard/core/render"
+	"github.com/bealesh/neckbeard/core/review"
 	"github.com/bealesh/neckbeard/core/skillinstall"
 	"github.com/bealesh/neckbeard/core/validate"
 	"github.com/bealesh/neckbeard/core/version"
@@ -54,6 +55,8 @@ func main() {
 		}
 	case "presets":
 		fmt.Print(string(presets.YAML()))
+	case "review":
+		err = runReview(os.Args[2:])
 	case "analyze":
 		err = runAnalyze(os.Args[2:])
 	case "plan":
@@ -86,6 +89,7 @@ commands:
   doctor    check local prerequisites (-for plan|estimate|validate|all); no cloud access
   schema    print an embedded JSON schema
   presets   print supported tiers, sizing, and usage assumptions
+  review    read-only production checks for Next.js and Vercel apps
   analyze   deterministic repo detection → draft app-profile.yaml + open questions
   plan      resolve app profile + config against the catalog into blueprint.yaml
   estimate  cost report from the blueprint (rendered to scratch; no cloud creds)
@@ -211,13 +215,17 @@ func writeAtomic(path string, data []byte) error {
 
 func runAnalyze(args []string) error {
 	fs := flag.NewFlagSet("analyze", flag.ExitOnError)
+	preview := fs.Bool("preview", false, "show detected workload and questions without writing a profile")
 	dir := fs.String("dir", ".", "repository directory to analyze")
 	out := fs.String("out", "app-profile.yaml", "draft profile output path")
 	force := fs.Bool("force", false, "overwrite an existing profile (it is a reviewed input — prefer refining it)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if _, err := os.Stat(*out); err == nil && !*force {
+	if *preview && (*force || *out != "app-profile.yaml") {
+		return fmt.Errorf("-preview cannot be combined with -force or a custom -out")
+	}
+	if _, err := os.Stat(*out); !*preview && err == nil && !*force {
 		return fmt.Errorf("%s already exists — it is a reviewed input (agent-written, user-corrected); refine it in place or pass -force to start over", *out)
 	}
 
@@ -225,26 +233,55 @@ func runAnalyze(args []string) error {
 	if err != nil {
 		return err
 	}
-	data, err := yaml.Marshal(res.Profile)
-	if err != nil {
-		return err
-	}
-	header := "# DRAFT app profile — deterministic detection only (facts carry evidence;\n# assumptions are loud). Refine with judgment, answer the open questions into\n# `confirmed:`, then run `neckbeard plan`.\n"
-	if err := os.WriteFile(*out, append([]byte(header), data...), 0o644); err != nil {
-		return err
-	}
+	if *preview {
+		fmt.Println("Source preview only. No profile written or reviewed.")
+		evidence := func(refs []profile.Evidence) string {
+			if len(refs) == 0 {
+				return ""
+			}
+			if refs[0].Line == 0 {
+				return " — " + refs[0].File
+			}
+			return fmt.Sprintf(" — %s:%d", refs[0].File, refs[0].Line)
+		}
+		for _, svc := range res.Profile.Services {
+			fmt.Printf("Service: %s (%s) — %s\n", svc.Name, svc.Kind, svc.Dockerfile)
+		}
+		for _, need := range res.Profile.Needs {
+			fmt.Printf("Possible need: %s%s\n", need.Capability, evidence(need.Evidence))
+		}
+		for _, u := range res.Profile.Unsupported {
+			fmt.Printf("Outside catalog: %s%s\n", u.Capability, evidence(u.Evidence))
+		}
+	} else {
+		data, err := yaml.Marshal(res.Profile)
+		if err != nil {
+			return err
+		}
+		header := "# DRAFT app profile — deterministic detection only (facts carry evidence;\n# assumptions are loud). Refine with judgment, answer the open questions into\n# `confirmed:`, then run `neckbeard plan`.\n"
+		if err := os.WriteFile(*out, append([]byte(header), data...), 0o644); err != nil {
+			return err
+		}
 
-	fmt.Printf("draft written: %s (%d services, %d needs, %d secrets, %d facts, %d assumptions, %d unsupported)\n\n",
-		*out, len(res.Profile.Services), len(res.Profile.Needs), len(res.Profile.Secrets), len(res.Profile.Facts), len(res.Profile.Assumptions), len(res.Profile.Unsupported))
+		fmt.Printf("draft written: %s (%d services, %d needs, %d secrets, %d facts, %d assumptions, %d unsupported)\n\n",
+			*out, len(res.Profile.Services), len(res.Profile.Needs), len(res.Profile.Secrets), len(res.Profile.Facts), len(res.Profile.Assumptions), len(res.Profile.Unsupported))
+	}
 	if res.Truncated {
 		// Printed before the workload gate: "no containerized service found"
 		// may only mean the Dockerfile was past the limit.
 		fmt.Print("warning: the repository scan stopped at its file limit; any Dockerfiles, environment reads, or health paths it did not reach are missing from this draft (assumption scan-limit)\n\n")
 	}
 	if err := profile.WorkloadError(&res.Profile); err != nil {
+		if *preview {
+			return err
+		}
 		return fmt.Errorf("draft saved, but workload needs attention before cloud configuration: %w", err)
 	}
-	fmt.Println("OPEN QUESTIONS — record answers under confirmed using the matching assumption id, and correct the profile fields:")
+	if *preview {
+		fmt.Println("Questions to resolve before planning")
+	} else {
+		fmt.Println("OPEN QUESTIONS — record answers under confirmed using the matching assumption id, and correct the profile fields:")
+	}
 	for i, q := range res.Questions {
 		fmt.Printf("  %d. %s\n", i+1, q)
 	}
@@ -549,4 +586,24 @@ func enforceCeiling(root, configPath string, bp *blueprint.Blueprint) error {
 		return fmt.Errorf("blueprint was planned from a different neckbeard.yaml (recorded %s, %s is %s): re-run `neckbeard plan`", bp.GeneratedFrom.NeckbeardYAML, configPath, digest)
 	}
 	return estimate.CheckCeiling(filepath.Join(root, "costs", "estimate.json"), bp.Hash, cfg.FinOps.MonthlyCeiling, root)
+}
+
+func runReview(args []string) error {
+	flags := flag.NewFlagSet("review", flag.ContinueOnError)
+	format := flags.String("format", "text", "text, markdown or json")
+	dir := flags.String("dir", ".", "application directory")
+	if err := flags.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return nil
+		}
+		return err
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("usage: neckbeard review [-dir path] [-format text|markdown|json]")
+	}
+	report, err := review.Scan(*dir)
+	if err != nil {
+		return err
+	}
+	return report.Write(os.Stdout, *format)
 }

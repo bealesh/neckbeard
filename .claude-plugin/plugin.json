@@ -1,7 +1,7 @@
 {
   "name": "neckbeard",
-  "version": "0.4.0-beta.1",
-  "description": "Turn an app into reviewable cloud infrastructure and a cost estimate. The agent analyzes and explains; planning, rendering, and validation are deterministic from a tested OpenTofu module catalog — the agent never invents infrastructure.",
+  "version": "1.0.0-rc.1",
+  "description": "Review a Vercel or Next.js app for production risks, test a local fix and plan durable infrastructure with cost estimates.",
   "author": {
     "name": "bealesh",
     "url": "https://github.com/bealesh"

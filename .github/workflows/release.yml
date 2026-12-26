@@ -32,6 +32,8 @@ jobs:
         run: |
           set -eu
           ver="${GITHUB_REF_NAME#v}"
+          test "$(jq -r .version .claude-plugin/plugin.json)" = "$ver"
+          test -f "docs/releases/$GITHUB_REF_NAME.md"
           # Build outside the checkout: an untracked dist/ inside it would make
           # Go's VCS stamp report "+dirty" for every archive after the first.
           dist="$RUNNER_TEMP/dist"
@@ -49,9 +51,18 @@ jobs:
           tar -xzf "$dist/neckbeard_${ver}_linux_amd64.tar.gz" -C "$dist"
           got="$("$dist/neckbeard" version)"
           test "$got" = "neckbeard ${ver}" || { echo "::error::binary reports '$got', expected 'neckbeard ${ver}'"; exit 1; }
+          "$dist/neckbeard" review -dir benchmarks/fixtures/review -format json | jq -e '.schema == 1 and (.findings | length) == 8'
           rm "$dist/neckbeard"
           echo "DIST=$dist" >> "$GITHUB_ENV"
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/publish-release.sh
+
+      - name: Smoke test the published plugin installer
+        run: |
+          set -eu
+          bash scripts/install.sh -f -d "$RUNNER_TEMP/review-bin"
+          bin="$RUNNER_TEMP/review-bin/neckbeard"
+          test "$("$bin" version)" = "neckbeard ${GITHUB_REF_NAME#v}"
+          "$bin" review -dir benchmarks/fixtures/review -format json | jq -e '.schema == 1 and (.findings | length) == 8'
