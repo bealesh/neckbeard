@@ -10,6 +10,12 @@ import (
 
 func TestReview(t *testing.T) {
 	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "scripts"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "scripts", "bump.js"), []byte("writeFile(x)"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	for name, body := range map[string]string{
 		"package.json":  `{"dependencies":{"next":"15","next-auth":"5","@vercel/blob":"1","pg":"8"}}`,
 		"vercel.json":   `{"crons":[{"path":"/jobs","schedule":"0 0 * * *"}]}`,

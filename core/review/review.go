@@ -124,7 +124,7 @@ func Scan(dir string) (Report, error) {
 			if database.MatchString(line) {
 				add(1, "Database recovery", where, restore)
 			}
-			if !strings.HasPrefix(name, "build-") && writes.MatchString(line) {
+			if !strings.HasPrefix(path, "scripts/") && !strings.HasPrefix(name, "build-") && writes.MatchString(line) {
 				add(1, "Local write candidate", where, "Trace the destination. If user data must survive a restart, persist it in durable storage and verify retrieval after redeploy. Temporary files may be intentional.")
 			}
 		}
