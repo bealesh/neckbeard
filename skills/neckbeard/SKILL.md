@@ -1,9 +1,15 @@
 ---
 name: neckbeard
-description: Operating manual for taking an application to cloud infrastructure with neckbeard — analyze the repo into an evidence-backed app profile, plan against the module catalog, estimate real costs, scaffold, and validate. Load whenever the user wants cloud infrastructure, deployment environments, CI/CD, or cost estimates for an app, or invokes any /neckbeard command.
+description: Operating manual for taking an application to cloud infrastructure with neckbeard — analyze the repo into an evidence-backed app profile, plan against the module catalog, estimate real costs, scaffold, and validate. Also use for production readiness reviews of Vercel and Next.js apps. Load whenever the user wants cloud infrastructure, deployment environments, CI/CD, or cost estimates for an app, or invokes any /neckbeard command.
 ---
 
 # neckbeard operating manual
+
+For a production review, run `neckbeard review -dir <app>` with a build
+that supports it. Verify each lead against the cited code, identify the
+first test to run in isolation and distinguish unknown settings from
+confirmed defects. Stop before onboarding unless requested. Do not install
+tools, change files or contact cloud services during a read-only review.
 
 You are the judgment half of neckbeard's analyzer. The deterministic half is the
 `neckbeard` CLI; you never replace it and you NEVER hand-write infrastructure

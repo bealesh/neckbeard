@@ -22,6 +22,7 @@ import (
 	"github.com/bealesh/neckbeard/core/profile"
 	"github.com/bealesh/neckbeard/core/release"
 	"github.com/bealesh/neckbeard/core/render"
+	"github.com/bealesh/neckbeard/core/review"
 	"github.com/bealesh/neckbeard/core/skillinstall"
 	"github.com/bealesh/neckbeard/core/validate"
 	"github.com/bealesh/neckbeard/core/version"
@@ -54,6 +55,8 @@ func main() {
 		}
 	case "presets":
 		fmt.Print(string(presets.YAML()))
+	case "review":
+		err = runReview(os.Args[2:])
 	case "analyze":
 		err = runAnalyze(os.Args[2:])
 	case "plan":
@@ -86,6 +89,7 @@ commands:
   doctor    check local prerequisites (-for plan|estimate|validate|all); no cloud access
   schema    print an embedded JSON schema
   presets   print supported tiers, sizing, and usage assumptions
+  review    read-only production checks for Next.js and Vercel apps
   analyze   deterministic repo detection → draft app-profile.yaml + open questions
   plan      resolve app profile + config against the catalog into blueprint.yaml
   estimate  cost report from the blueprint (rendered to scratch; no cloud creds)
@@ -582,4 +586,30 @@ func enforceCeiling(root, configPath string, bp *blueprint.Blueprint) error {
 		return fmt.Errorf("blueprint was planned from a different neckbeard.yaml (recorded %s, %s is %s): re-run `neckbeard plan`", bp.GeneratedFrom.NeckbeardYAML, configPath, digest)
 	}
 	return estimate.CheckCeiling(filepath.Join(root, "costs", "estimate.json"), bp.Hash, cfg.FinOps.MonthlyCeiling, root)
+}
+
+func runReview(args []string) error {
+	flags := flag.NewFlagSet("review", flag.ContinueOnError)
+	dir := flags.String("dir", ".", "application directory")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("usage: neckbeard review [-dir path]")
+	}
+	report, err := review.Scan(*dir)
+	if err != nil {
+		return err
+	}
+	fmt.Println("Production review • source signals only • live settings unverified")
+	if report.Truncated || report.Skipped > 0 {
+		fmt.Printf("Incomplete scan: file limit reached=%t, oversized or invalid files skipped=%d\n", report.Truncated, report.Skipped)
+	}
+	if len(report.Findings) == 0 {
+		fmt.Println("No matching signals. Production readiness is unknown.")
+	}
+	for i, f := range report.Findings {
+		fmt.Printf("\n%d. %s — %s\n   %s\n", i+1, f.Check, f.Evidence, f.Action)
+	}
+	return nil
 }

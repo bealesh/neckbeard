@@ -4,6 +4,8 @@ description: Quick reference for the neckbeard commands, the flow, and what each
 
 Show the neckbeard quick reference. One shot, change nothing, run nothing:
 
+**Production review** — `/neckbeard:review` checks Next.js and Vercel source for durability risks without requiring a Dockerfile or migration.
+
 **First look** — `neckbeard analyze -preview` (CLI) scans source without
 writing a profile. Use it to see possible dependencies, gaps and questions
 before starting onboarding. It does not assess existing profile decisions.

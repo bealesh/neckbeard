@@ -4,6 +4,14 @@ The [published beta](https://github.com/bealesh/neckbeard/releases/tag/v0.4.0-be
 covers onboarding. Deployment remains experimental. Before adding providers,
 work through these priorities in order.
 
+## First priority for Vercel teams
+
+Start with [production review](production-review.md). Ask three Next.js
+teams to use it before showing them cloud onboarding. Record which checks
+led to a verified fix, which were false alarms and which needed dashboard
+evidence. Count a successful restore on the existing host as a win.
+Prioritize the most common unresolved risk before adding another provider.
+
 ## Next onboarding experiment
 
 Can someone decide whether to continue before giving the agent permission

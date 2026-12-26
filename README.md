@@ -4,8 +4,33 @@
 
 # neckbeard
 
-A plugin for your coding agent that turns an app into cloud infrastructure you
-can actually review, with the monthly bill attached.
+**Turn your vibe-coded Vercel app into something you can trust with customer data.**
+
+Your demo works. Can you restore a deleted customer record? Can a preview
+deployment touch production data? Will uploads survive the next deploy?
+
+Start with a read-only production review. Keep running on Vercel while you
+work through the findings. If you need your own cloud infrastructure later,
+neckbeard can generate a reviewable plan and monthly estimate.
+
+### Try the production review
+
+From a source checkout with Go installed (unreleased):
+
+```sh
+go run ./cmd/neckbeard review -dir /path/to/your-next-app
+```
+
+No Dockerfile, provider login or migration required. On Vercel’s
+[Next.js Postgres starter](https://github.com/vercel/nextjs-postgres-nextauth-tailwindcss-template/tree/fe026711c19ac3ee4589c86a738f59b84e611559),
+the first check is **database recovery**. The app reads its connection in
+`lib/db.ts:17`. Restore a backup in isolation and verify a known record
+before you rely on it.
+
+The review points to source evidence and suggests tests. It cannot see
+live backups, permissions or deployment settings. [Scope and limitations](docs/production-review.md).
+
+### When you want to run on your own infrastructure
 
 [neckbeard.sh](https://neckbeard.sh)
 
