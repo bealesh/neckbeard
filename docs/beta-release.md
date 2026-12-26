@@ -1,3 +1,5 @@
+Historical preparation record. See the [production review candidate](releases/v1.0.0-rc.1.md) for current setup and scope.
+
 # v0.4.0-beta.1 candidate
 
 This is a release preparation record, not an announcement that the beta is

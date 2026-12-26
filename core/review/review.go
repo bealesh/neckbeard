@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -13,13 +14,33 @@ import (
 )
 
 type Finding struct {
-	Priority                int
-	Check, Evidence, Action string
+	Priority    int    `json:"priority"`
+	Check       string `json:"check"`
+	Evidence    string `json:"evidence"`
+	Confidence  string `json:"confidence"`
+	Consequence string `json:"consequence"`
+	Action      string `json:"action"`
 }
 type Report struct {
-	Findings  []Finding
-	Skipped   int
-	Truncated bool
+	Schema    int       `json:"schema"`
+	Scope     string    `json:"scope"`
+	Stack     []string  `json:"stack"`
+	Findings  []Finding `json:"findings"`
+	Skipped   int       `json:"skipped"`
+	Truncated bool      `json:"truncated"`
+}
+
+var consequences = map[string]string{
+	"Database recovery":           "A failed restore can turn a bad migration into permanent data loss.",
+	"Stored files":                "Private uploads could be exposed or lost when restoring records.",
+	"Account boundaries":          "A signed-in user could access another account's records.",
+	"Scheduled work":              "Missed or duplicate runs can leave inconsistent records.",
+	"Release recovery":            "A previous release may be incompatible with a newer schema.",
+	"Public credential candidate": "A privileged value bundled for browsers would be available to visitors.",
+	"Local write candidate":       "Instance-local data may disappear on redeploy.",
+	"Payment events":              "A retried event could fulfill an order twice.",
+	"AI usage":                    "Repeated requests could consume the entire usage budget.",
+	"Supabase access":             "Client access without matching database policies could expose private rows.",
 }
 
 var public = regexp.MustCompile(`\bNEXT_PUBLIC_[A-Z0-9_]*(SECRET|PRIVATE_KEY|PASSWORD|SERVICE_ROLE|DATABASE_URL|WRITE_TOKEN)[A-Z0-9_]*\b`)
@@ -27,11 +48,20 @@ var writes = regexp.MustCompile(`\b(writeFileSync|writeFile|appendFileSync|appen
 var database = regexp.MustCompile(`\b(DATABASE_URL|POSTGRES_URL|POSTGRES_PRISMA_URL|SUPABASE_URL)\b`)
 
 func Scan(dir string) (Report, error) {
-	var r Report
+	r := Report{Schema: 1, Scope: "Source signals only. Live settings and production readiness are unverified.", Stack: []string{}, Findings: []Finding{}}
+	track := func(label string) {
+		if !slices.Contains(r.Stack, label) {
+			r.Stack = append(r.Stack, label)
+		}
+	}
 	seen := map[string]bool{}
 	add := func(priority int, check, where, action string) {
 		if !seen[check] {
-			r.Findings = append(r.Findings, Finding{priority, check, where, action})
+			confidence := "medium"
+			if strings.HasSuffix(where, ")") || strings.HasSuffix(where, "vercel.json") {
+				confidence = "high"
+			}
+			r.Findings = append(r.Findings, Finding{Priority: priority, Check: check, Evidence: where, Action: action, Confidence: confidence, Consequence: consequences[check]})
 			seen[check] = true
 		}
 	}
@@ -43,15 +73,33 @@ func Scan(dir string) (Report, error) {
 	defer root.Close()
 	tree := root.FS()
 	count := 0
+	packages := map[string]bool{".": true}
+	skip := func(path string, err error) error {
+		if path == "." {
+			return err
+		}
+		r.Skipped++
+		return nil
+	}
 	err = fs.WalkDir(tree, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			return skip(path, err)
 		}
 		name := d.Name()
 		if d.IsDir() {
-			if path != "." && (strings.HasPrefix(name, ".") || slices.Contains([]string{"node_modules", "dist", "build", "coverage", "tests", "__tests__", "vendor", "out"}, name)) {
+			if path == "." {
+				return nil
+			}
+			if strings.HasPrefix(name, ".") || name == "node_modules" || name == "__tests__" || name == "__mocks__" || (packages[pathpkg.Dir(path)] && slices.Contains([]string{"dist", "build", "coverage", "tests", "vendor", "out", "e2e", "cypress", "playwright"}, name)) {
 				return fs.SkipDir
 			}
+			if fi, e := fs.Stat(tree, path+"/package.json"); e == nil && fi.Mode().IsRegular() {
+				packages[path] = true
+			}
+			return nil
+		}
+		stem := strings.TrimSuffix(name, filepath.Ext(name))
+		if strings.HasSuffix(stem, ".test") || strings.HasSuffix(stem, ".spec") {
 			return nil
 		}
 		if !d.Type().IsRegular() || strings.HasPrefix(name, ".") {
@@ -67,7 +115,7 @@ func Scan(dir string) (Report, error) {
 		}
 		info, err := d.Info()
 		if err != nil {
-			return err
+			return skip(path, err)
 		}
 		if info.Size() > 1<<20 {
 			r.Skipped++
@@ -75,7 +123,7 @@ func Scan(dir string) (Report, error) {
 		}
 		data, err := fs.ReadFile(tree, path)
 		if err != nil {
-			return err
+			return skip(path, err)
 		}
 		if name == "package.json" || name == "vercel.json" {
 			var m struct {
@@ -87,10 +135,35 @@ func Scan(dir string) (Report, error) {
 				return nil
 			}
 			if name == "vercel.json" {
+				track("Vercel config")
 				if len(m.Crons) > 0 {
 					add(2, "Scheduled work", path, "Verify request authorization. Replay the same job twice and simulate a missed run. Confirm one durable result and an alert.")
 				}
 				return nil
+			}
+			deps := make([]string, 0, len(m.Dependencies))
+			for dep := range m.Dependencies {
+				deps = append(deps, dep)
+			}
+			slices.Sort(deps)
+			for _, dep := range deps {
+				switch dep {
+				case "next":
+					track("Next.js")
+				case "@vercel/blob", "@vercel/postgres", "@vercel/analytics", "@vercel/functions":
+					track("Vercel SDK")
+				case "@neondatabase/serverless":
+					track("Neon")
+				case "@supabase/supabase-js", "@supabase/ssr":
+					track("Supabase")
+					add(1, "Supabase access", path+" ("+dep+")", "Check row-level policies for each client-facing table. Verify two isolated test accounts can only read their own private rows.")
+				case "stripe":
+					track("Stripe")
+					add(2, "Payment events", path+" (stripe)", "If webhooks change order state, replay a signed sandbox event twice. Verify one fulfillment and one recorded event ID.")
+				case "ai", "openai", "@anthropic-ai/sdk", "@ai-sdk/openai":
+					track("AI SDK")
+					add(2, "AI usage", path+" ("+dep+")", "Confirm server-side per-account limits and a spend cap. Exercise the limit with a stubbed provider and verify excess requests stop before billing.")
+				}
 			}
 			for _, dep := range []string{"@neondatabase/serverless", "@vercel/postgres", "@supabase/supabase-js", "pg", "postgres", "@prisma/client", "@libsql/client", "better-sqlite3"} {
 				if _, ok := m.Dependencies[dep]; ok {
@@ -112,9 +185,21 @@ func Scan(dir string) (Report, error) {
 			}
 			return nil
 		}
+		inComment := false
 		for i, line := range strings.Split(string(data), "\n") {
 			line = strings.TrimSpace(line)
-			if strings.HasPrefix(line, "//") || strings.HasPrefix(line, "*") {
+			for inComment || strings.HasPrefix(line, "/*") {
+				_, rest, closed := strings.Cut(line, "*/")
+				inComment = !closed
+				line = strings.TrimSpace(rest)
+				if inComment {
+					break
+				}
+			}
+			if strings.HasPrefix(line, "//") {
+				continue
+			}
+			if line == "" {
 				continue
 			}
 			where := fmt.Sprintf("%s:%d", path, i+1)
@@ -124,12 +209,13 @@ func Scan(dir string) (Report, error) {
 			if database.MatchString(line) {
 				add(1, "Database recovery", where, restore)
 			}
-			if !strings.HasPrefix(path, "scripts/") && !strings.HasPrefix(name, "build-") && writes.MatchString(line) {
+			if !(pathpkg.Base(pathpkg.Dir(path)) == "scripts" && packages[pathpkg.Dir(pathpkg.Dir(path))]) && !strings.HasPrefix(name, "build-") && writes.MatchString(line) {
 				add(1, "Local write candidate", where, "Trace the destination. If user data must survive a restart, persist it in durable storage and verify retrieval after redeploy. Temporary files may be intentional.")
 			}
 		}
 		return nil
 	})
+	slices.Sort(r.Stack)
 	slices.SortStableFunc(r.Findings, func(a, b Finding) int { return a.Priority - b.Priority })
 	return r, err
 }

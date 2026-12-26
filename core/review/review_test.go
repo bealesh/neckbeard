@@ -51,3 +51,46 @@ func TestPartialReview(t *testing.T) {
 		t.Fatal(r, err)
 	}
 }
+
+func TestNestedRoutesAndComments(t *testing.T) {
+	dir := t.TempDir()
+	for file, body := range map[string]string{
+		"app/build/route.ts":           "/* NEXT_PUBLIC_SECRET */\n/*\nNEXT_PUBLIC_PASSWORD\n*/\nfs.writeFile(dest, bytes)",
+		"app/out/route.ts":             "const key = process.env.NEXT_PUBLIC_PRIVATE_KEY",
+		"app/early.test.ts":            "writeFile(dest, bytes)",
+		"apps/worker/package.json":     "{}",
+		"apps/worker/scripts/build.js": "writeFile(dest, bytes)",
+		"build/index.js":               "process.env.DATABASE_URL",
+	} {
+		p := filepath.Join(dir, file)
+		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := Scan(dir)
+	if err != nil || len(r.Findings) != 2 || r.Findings[0].Evidence != "app/build/route.ts:5" || r.Findings[1].Evidence != "app/out/route.ts:1" {
+		t.Fatal(r, err)
+	}
+}
+
+func TestUnreadableChild(t *testing.T) {
+	dir := t.TempDir()
+	locked := filepath.Join(dir, "locked")
+	if err := os.Mkdir(locked, 0000); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(locked, 0700)
+	if _, err := os.ReadDir(locked); err == nil {
+		t.Skip("permissions not enforced")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "z.js"), []byte("process.env.DATABASE_URL"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Scan(dir)
+	if err != nil || r.Skipped != 1 || len(r.Findings) != 1 {
+		t.Fatal(r, err)
+	}
+}

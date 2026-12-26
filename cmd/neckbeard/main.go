@@ -590,26 +590,20 @@ func enforceCeiling(root, configPath string, bp *blueprint.Blueprint) error {
 
 func runReview(args []string) error {
 	flags := flag.NewFlagSet("review", flag.ContinueOnError)
+	format := flags.String("format", "text", "text, markdown or json")
 	dir := flags.String("dir", ".", "application directory")
 	if err := flags.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return nil
+		}
 		return err
 	}
 	if flags.NArg() != 0 {
-		return fmt.Errorf("usage: neckbeard review [-dir path]")
+		return fmt.Errorf("usage: neckbeard review [-dir path] [-format text|markdown|json]")
 	}
 	report, err := review.Scan(*dir)
 	if err != nil {
 		return err
 	}
-	fmt.Println("Production review • source signals only • live settings unverified")
-	if report.Truncated || report.Skipped > 0 {
-		fmt.Printf("Incomplete scan: file limit reached=%t, oversized or invalid files skipped=%d\n", report.Truncated, report.Skipped)
-	}
-	if len(report.Findings) == 0 {
-		fmt.Println("No matching signals. Production readiness is unknown.")
-	}
-	for i, f := range report.Findings {
-		fmt.Printf("\n%d. %s — %s\n   %s\n", i+1, f.Check, f.Evidence, f.Action)
-	}
-	return nil
+	return report.Write(os.Stdout, *format)
 }

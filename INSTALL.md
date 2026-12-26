@@ -4,6 +4,18 @@ neckbeard is a skill plus a small CLI. The skill is the agent's operating manual
 ([`skills/neckbeard/SKILL.md`](skills/neckbeard/SKILL.md)); the CLI does the
 deterministic work (plan, render, validate, estimate). Pick your agent.
 
+## Production review candidate
+
+For v1.0.0-rc.1 before publication, build from this checkout with the Go
+version in go.mod. Run `go build -o /tmp/neckbeard-review ./cmd/neckbeard`
+then `/tmp/neckbeard-review review -dir /path/to/app`. For the plugin,
+put the matching binary named `neckbeard` on PATH and load this checkout
+with `claude --plugin-dir /absolute/path/to/neckbeard`. Once the tag is
+published, install the candidate with `bash scripts/install.sh -v v1.0.0-rc.1`.
+Use `-f` to replace an older binary and check `neckbeard version` on PATH.
+Stable `@latest` can predate review. Codex users can ask the installed
+candidate skill for production review, hardening or migration preview.
+
 ## Claude Code
 
 ```
@@ -13,7 +25,7 @@ deterministic work (plan, render, validate, estimate). Pick your agent.
 /plugin install neckbeard@neckbeard
 ```
 
-Send them as two separate prompts. Then `/neckbeard:analyze` in your app's repo.
+Send them as two separate prompts. Run `/neckbeard:doctor` for setup, then `/neckbeard:review` in your app.
 The plugin installs the CLI on first use via `scripts/install.sh` (a
 sha256-verified release binary into `~/.local/bin`, or `go install` when Go is
 present); `/neckbeard:doctor` reports the rest of the toolchain.
@@ -45,12 +57,8 @@ go install github.com/bealesh/neckbeard/cmd/neckbeard@latest
 neckbeard skill install -target cursor    # .cursor/skills/ + .cursor/commands/
 ```
 
-Cursor loads the skill on demand and gets the plugin's commands as
-`/neckbeard-analyze`, `/neckbeard-estimate`, `/neckbeard-sync`,
-`/neckbeard-doctor`, `/neckbeard-help`. The experimental `/neckbeard-disco`
-command requires v0.4.0-beta.1 or later; stable v0.3.0 has five commands.
-See the [beta candidate installation instructions](docs/beta-release.md#beta-installation-after-publication)
-for an explicit version once the beta is published.
+The candidate installs `/neckbeard-review`, `/neckbeard-harden` and
+`/neckbeard-escape` alongside the infrastructure commands in Cursor.
 
 ## Any other SKILL.md-speaking agent
 

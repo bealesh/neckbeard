@@ -3,6 +3,10 @@ description: Review a Next.js or Vercel app for production risks without modifyi
 argument-hint: "[application directory]"
 ---
 
+Check `neckbeard version` and `neckbeard review -h` first. If unsupported,
+explain how to run `/neckbeard:doctor` and upgrade the CLI separately with
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/install.sh" -f`. Stop without installing.
+
 Use the neckbeard skill's production review path. Treat the argument as a
 directory only. Run `neckbeard review -dir <directory>` with the path quoted,
 defaulting to the current directory. If unavailable, explain that this

@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "neckbeard",
-  "description": "The neckbeard handles your infra so you don't have to: analyze an app, plan against a tested module catalog, estimate real costs, scaffold, validate.",
+  "description": "Review a Vercel or Next.js app for production risks, test a local fix and plan durable infrastructure with cost estimates.",
   "owner": {
     "name": "bealesh",
     "url": "https://github.com/bealesh"
@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "neckbeard",
-      "description": "Analyze your app and scaffold tested, cost-honest cloud infrastructure: environments, CI/CD, GitOps — on AWS, GCP, or Azure.",
+      "description": "Review a Vercel or Next.js app for production risks, test a local fix and plan durable infrastructure with cost estimates.",
       "source": "./",
       "category": "devops"
     }

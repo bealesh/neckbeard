@@ -117,7 +117,15 @@ func TestInstalledOnboarding(t *testing.T) {
 				t.Fatal("preview must leave profile absent")
 			}
 			run(true, "analyze")
+			profilePath := filepath.Join(app, "app-profile.yaml")
+			before, err := os.ReadFile(profilePath)
+			if err != nil {
+				t.Fatal(err)
+			}
 			run(true, "analyze", "-preview")
+			if after, err := os.ReadFile(profilePath); err != nil || !bytes.Equal(before, after) {
+				t.Fatal("preview modified reviewed profile")
+			}
 			run(false, "analyze", "-preview", "-force")
 			p, _, err := profile.Load(filepath.Join(app, "app-profile.yaml"))
 			if err != nil {
