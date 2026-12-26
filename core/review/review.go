@@ -49,7 +49,7 @@ func Scan(dir string) (Report, error) {
 		}
 		name := d.Name()
 		if d.IsDir() {
-			if path != "." && (strings.HasPrefix(name, ".") || slices.Contains([]string{"node_modules", "dist", "build", "coverage", "vendor", "out"}, name)) {
+			if path != "." && (strings.HasPrefix(name, ".") || slices.Contains([]string{"node_modules", "dist", "build", "coverage", "tests", "__tests__", "vendor", "out"}, name)) {
 				return fs.SkipDir
 			}
 			return nil
