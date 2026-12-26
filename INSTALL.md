@@ -42,7 +42,7 @@ if the pair misbehaves.
 ## Codex CLI
 
 ```sh
-go install github.com/bealesh/neckbeard/cmd/neckbeard@latest
+go install github.com/bealesh/neckbeard/cmd/neckbeard@v1.0.0-rc.1
 neckbeard skill install -target codex     # .codex/skills/neckbeard/
 ```
 
@@ -53,7 +53,7 @@ presets, catalog index).
 ## Cursor
 
 ```sh
-go install github.com/bealesh/neckbeard/cmd/neckbeard@latest
+go install github.com/bealesh/neckbeard/cmd/neckbeard@v1.0.0-rc.1
 neckbeard skill install -target cursor    # .cursor/skills/ + .cursor/commands/
 ```
 
@@ -63,7 +63,7 @@ The candidate installs `/neckbeard-review`, `/neckbeard-harden` and
 ## Any other SKILL.md-speaking agent
 
 ```sh
-go install github.com/bealesh/neckbeard/cmd/neckbeard@latest
+go install github.com/bealesh/neckbeard/cmd/neckbeard@v1.0.0-rc.1
 neckbeard skill install                   # .agents/skills/neckbeard/ — the open standard
 neckbeard skill install -scope user       # once, for every repo on this machine
 ```
@@ -71,7 +71,7 @@ neckbeard skill install -scope user       # once, for every repo on this machine
 ## No agent at all
 
 ```sh
-go install github.com/bealesh/neckbeard/cmd/neckbeard@latest
+go install github.com/bealesh/neckbeard/cmd/neckbeard@v1.0.0-rc.1
 neckbeard doctor -for plan   # bundled catalog check; no cloud access
 neckbeard analyze            # draft profile + the questions code can't answer
 $EDITOR app-profile.yaml     # resolve each assumption with a same-id confirmed answer

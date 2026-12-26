@@ -71,7 +71,7 @@ the plugin's installer before anything else:
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/install.sh"` (if that placeholder is
 unfilled, use the plugin root the session-start context reported). It installs
 a sha256-verified release binary into `~/.local/bin`, or falls back to
-`go install github.com/bealesh/neckbeard/cmd/neckbeard@latest` when Go is
+`go install github.com/bealesh/neckbeard/cmd/neckbeard@v1.0.0-rc.1` when Go is
 present; it never executes anything it did not verify. Outside Claude Code,
 `go install` is the documented path. Planning and scaffolding need nothing
 else. `tofu` enables validation; `infracost` 0.10.x (logged in) enables

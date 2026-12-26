@@ -16,7 +16,7 @@ application in a monorepo. Review works without a container or cloud account.
 The CLI runs none of these tests. It reads package dependencies, Vercel cron
 configuration and JS/TS source, printing the first example per category.
 Matches can include unused dependencies, comments or test code. Local write
-checks ignore direct package `scripts/` files and `build-*` files. Hidden files and directories, symlinks,
+checks ignore direct package `scripts/` files and `build-*` files. The scanner includes `.well-known` routes and counts other hidden folders under app or pages as skipped. Other hidden files and directories, symlinks,
 `tests` and `__tests__`, common dependency and output directories are ignored. A scan reports invalid
 manifests, files over 1 MiB and truncation after 5,000 candidate files.
 No match or a zero exit code gives no assurance of readiness.

@@ -94,3 +94,18 @@ func TestUnreadableChild(t *testing.T) {
 		t.Fatal(r, err)
 	}
 }
+
+func TestWellKnownRoute(t *testing.T) {
+	dir := t.TempDir()
+	route := filepath.Join(dir, "app", ".well-known", "x")
+	if err := os.MkdirAll(route, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(route, "route.ts"), []byte("process.env.DATABASE_URL"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Scan(dir)
+	if err != nil || len(r.Findings) != 1 || r.Findings[0].Evidence != "app/.well-known/x/route.ts:1" || r.Skipped != 0 {
+		t.Fatal(r, err)
+	}
+}

@@ -90,7 +90,14 @@ func Scan(dir string) (Report, error) {
 			if path == "." {
 				return nil
 			}
-			if strings.HasPrefix(name, ".") || name == "node_modules" || name == "__tests__" || name == "__mocks__" || (packages[pathpkg.Dir(path)] && slices.Contains([]string{"dist", "build", "coverage", "tests", "vendor", "out", "e2e", "cypress", "playwright"}, name)) {
+			// Next.js can serve dot-prefixed routes such as app/.well-known.
+			if strings.HasPrefix(name, ".") && name != ".well-known" {
+				if strings.Contains("/"+path+"/", "/app/") || strings.Contains("/"+path+"/", "/pages/") {
+					r.Skipped++
+				}
+				return fs.SkipDir
+			}
+			if name == "node_modules" || name == "__tests__" || name == "__mocks__" || (packages[pathpkg.Dir(path)] && slices.Contains([]string{"dist", "build", "coverage", "tests", "vendor", "out", "e2e", "cypress", "playwright"}, name)) {
 				return fs.SkipDir
 			}
 			if fi, e := fs.Stat(tree, path+"/package.json"); e == nil && fi.Mode().IsRegular() {
