@@ -43,3 +43,10 @@ for missed signals and false positives.
 With the plugin installed, use `/neckbeard:harden` to investigate one
 finding and test a local fix. Use `/neckbeard:escape` for an experimental
 migration plan with rollback. These are agent workflows, not CLI commands.
+
+The account check also recognizes selected awaited session helpers such
+as `checkAuth(request)` and `verifyToken(session)`. Custom wrappers can
+still go undetected. The local write check ignores direct Node, tsx and
+ts-node entry points named by `setup` or `*:setup` package scripts. This
+heuristic can miss a file shared with runtime code. Other checks still
+scan those files. Compound shell commands are not interpreted.
