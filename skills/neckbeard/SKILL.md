@@ -20,7 +20,13 @@ alone cannot establish a defect. If the check needs live evidence, provide
 an isolated verification procedure and ask for the missing fact. Otherwise
 write a regression test, reproduce the problem without real credentials,
 make the smallest local application fix, then run the test and relevant
-existing checks. Re-run review. A persistent package signal is expected
+existing checks. For persistence, distinguish process restart from host
+replacement. In a disposable test, write a unique record, verify it in a
+fresh process, then replace scratch storage while retaining only the
+intended data store. Verify the exact record and reject writes when the
+required storage is unconfigured. Never remove real application data.
+If no durable store is available, report that missing prerequisite.
+Re-run review. A persistent package signal is expected
 even after fixing behavior. Explain what the test proves and what remains
 unknown. Never rotate credentials, change accounts, run live migrations,
 publish or deploy as part of hardening.
