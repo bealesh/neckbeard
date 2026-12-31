@@ -113,3 +113,6 @@ pass every check here with a design you would not run. The fact lists for the
 analysis task are short and written by the same person who wrote the plugin.
 And the sample is small: a handful of runs per cell on one model on one day.
 Treat differences inside the min–max range as noise.
+
+For a credential-free behavioral test of a hardening patch, see the
+[draft recovery replay](harden/README.md).

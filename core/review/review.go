@@ -256,7 +256,7 @@ func Scan(dir string) (Report, error) {
 	})
 	for _, site := range candidates {
 		if !setupFiles[site.file] {
-			add(1, "Local write candidate", site.where, "Trace the destination. If user data must survive a restart, persist it in durable storage and verify retrieval after redeploy. Temporary files may be intentional.")
+			add(1, "Local write candidate", site.where, "Trace the destination. For persistent data, verify a test record after replacing the instance with fresh scratch storage. A process restart alone can retain temporary files.")
 			// Preserve discovery order among checks of equal priority.
 			last := len(r.Findings) - 1
 			finding := r.Findings[last]
