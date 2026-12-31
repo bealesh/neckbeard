@@ -24,3 +24,13 @@ writes, a public variable candidate and a cron configuration. It is an
 AI-authored test case, not a deployed app. No independent users, live
 accounts or production migrations were involved. Before stable release,
 repeat with independent teams and record the changes they actually made.
+
+## December 31 replay
+
+Compared RC1 with the updated scanner on the five revisions above. All
+five completed without reported skips or truncation. The SaaS starter's
+`db:setup` entry explains the Compose write. That warning disappeared and
+`lib/auth/session.ts:43` now prompts an account isolation test. Umami's
+`src/lib/request.ts:58` prompts the same test. The other three projects
+and the eight-check fixture retained the same categories. These prompts
+identify code worth testing. We did not test access to live records.

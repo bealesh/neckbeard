@@ -44,6 +44,11 @@ var consequences = map[string]string{
 }
 
 var public = regexp.MustCompile(`\bNEXT_PUBLIC_[A-Z0-9_]*(SECRET|PRIVATE_KEY|PASSWORD|SERVICE_ROLE|DATABASE_URL|WRITE_TOKEN)[A-Z0-9_]*\b`)
+
+const accountCheck = "Use two test accounts. Request the first account's record as the second through the server endpoint and confirm access is denied."
+
+var sessionCheck = regexp.MustCompile(`\bawait\s+(?:(?:checkAuth|requireAuth|requireUser|verifySession|getServerSession)\s*\(|verifyToken\s*\(\s*session(?:Cookie)?\b)`)
+var setupCommand = regexp.MustCompile(`^\s*(?:npx\s+)?(?:tsx|node|ts-node)\s+([a-zA-Z0-9_./-]+)\s*$`)
 var writes = regexp.MustCompile(`\b(writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream)\s*\(`)
 var database = regexp.MustCompile(`\b(DATABASE_URL|POSTGRES_URL|POSTGRES_PRISMA_URL|SUPABASE_URL)\b`)
 
@@ -73,6 +78,13 @@ func Scan(dir string) (Report, error) {
 	defer root.Close()
 	tree := root.FS()
 	count := 0
+	// A package manifest can sort after the script it identifies.
+	setupFiles := map[string]bool{}
+	type writeSite struct {
+		file, where string
+		index       int
+	}
+	var candidates []writeSite
 	packages := map[string]bool{".": true}
 	skip := func(path string, err error) error {
 		if path == "." {
@@ -135,6 +147,7 @@ func Scan(dir string) (Report, error) {
 		if name == "package.json" || name == "vercel.json" {
 			var m struct {
 				Dependencies map[string]string
+				Scripts      map[string]json.RawMessage
 				Crons        []json.RawMessage
 			}
 			if json.Unmarshal(data, &m) != nil {
@@ -147,6 +160,18 @@ func Scan(dir string) (Report, error) {
 					add(2, "Scheduled work", path, "Verify request authorization. Replay the same job twice and simulate a missed run. Confirm one durable result and an alert.")
 				}
 				return nil
+			}
+			for key, raw := range m.Scripts {
+				if key != "setup" && !strings.HasSuffix(key, ":setup") {
+					continue
+				}
+				var command string
+				if json.Unmarshal(raw, &command) != nil {
+					continue
+				}
+				if match := setupCommand.FindStringSubmatch(command); match != nil && filepath.IsLocal(match[1]) {
+					setupFiles[pathpkg.Join(pathpkg.Dir(path), match[1])] = true
+				}
 			}
 			deps := make([]string, 0, len(m.Dependencies))
 			for dep := range m.Dependencies {
@@ -184,7 +209,7 @@ func Scan(dir string) (Report, error) {
 			}
 			for _, dep := range []string{"next-auth", "@clerk/nextjs", "@auth/core", "@supabase/ssr"} {
 				if _, ok := m.Dependencies[dep]; ok {
-					add(2, "Account boundaries", path+" ("+dep+")", "Use two test accounts. Request the first account's record as the second through the server endpoint and confirm access is denied.")
+					add(2, "Account boundaries", path+" ("+dep+")", accountCheck)
 				}
 			}
 			if _, ok := m.Dependencies["next"]; ok {
@@ -193,6 +218,9 @@ func Scan(dir string) (Report, error) {
 			return nil
 		}
 		inComment := false
+		parent := pathpkg.Dir(path)
+		script := pathpkg.Base(parent) == "scripts" && packages[pathpkg.Dir(parent)]
+		checkWrites := !script && !strings.HasPrefix(name, "build-")
 		for i, line := range strings.Split(string(data), "\n") {
 			line = strings.TrimSpace(line)
 			for inComment || strings.HasPrefix(line, "/*") {
@@ -213,15 +241,30 @@ func Scan(dir string) (Report, error) {
 			if public.MatchString(line) {
 				add(1, "Public credential candidate", where, "Check the browser bundle for privileged values. If exposed, rotate them and move privileged calls to server-only code.")
 			}
+			if sessionCheck.MatchString(line) {
+				add(2, "Account boundaries", where, accountCheck)
+			}
 			if database.MatchString(line) {
 				add(1, "Database recovery", where, restore)
 			}
-			if !(pathpkg.Base(pathpkg.Dir(path)) == "scripts" && packages[pathpkg.Dir(pathpkg.Dir(path))]) && !strings.HasPrefix(name, "build-") && writes.MatchString(line) {
-				add(1, "Local write candidate", where, "Trace the destination. If user data must survive a restart, persist it in durable storage and verify retrieval after redeploy. Temporary files may be intentional.")
+			if checkWrites && writes.MatchString(line) {
+				candidates = append(candidates, writeSite{path, where, len(r.Findings)})
+				checkWrites = false
 			}
 		}
 		return nil
 	})
+	for _, site := range candidates {
+		if !setupFiles[site.file] {
+			add(1, "Local write candidate", site.where, "Trace the destination. If user data must survive a restart, persist it in durable storage and verify retrieval after redeploy. Temporary files may be intentional.")
+			// Preserve discovery order among checks of equal priority.
+			last := len(r.Findings) - 1
+			finding := r.Findings[last]
+			copy(r.Findings[site.index+1:], r.Findings[site.index:last])
+			r.Findings[site.index] = finding
+			break
+		}
+	}
 	slices.Sort(r.Stack)
 	slices.SortStableFunc(r.Findings, func(a, b Finding) int { return a.Priority - b.Priority })
 	return r, err

@@ -109,3 +109,47 @@ func TestWellKnownRoute(t *testing.T) {
 		t.Fatal(r, err)
 	}
 }
+
+func TestSetupScriptsAndCustomAuth(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"lib/db/setup.ts": "fs.writeFile(config, data)\nawait checkAuth(request)",
+		"package.json":    `{"scripts":{"db:setup":"npx tsx ./lib/db/setup.ts","start":"node server.js"}}`,
+		"server.js":       "// await requireAuth(req)\nawait getSessionStats(id)",
+	}
+	for name, body := range files {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := Scan(dir)
+	if err != nil || len(r.Findings) != 1 || r.Findings[0].Check != "Account boundaries" || r.Findings[0].Evidence != "lib/db/setup.ts:2" {
+		t.Fatal(r, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "server.js"), []byte("fs.writeFile(dest, data)"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r, err = Scan(dir)
+	if err != nil || len(r.Findings) != 2 || r.Findings[0].Evidence != "server.js:1" {
+		t.Fatal(r, err)
+	}
+}
+
+func TestSessionChecks(t *testing.T) {
+	for line, want := range map[string]bool{
+		"return await verifyToken(sessionCookie.value)": true,
+		"await verifyToken(session)":                    true,
+		"await requireUser()":                           true,
+		"await verifyToken(webhook)":                    false,
+		"await getSessionStats(id)":                     false,
+		"await verifyToken(sessionStats)":               false,
+	} {
+		if sessionCheck.MatchString(line) != want {
+			t.Errorf("unexpected session match for %q", line)
+		}
+	}
+}
